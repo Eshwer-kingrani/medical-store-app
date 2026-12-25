@@ -191,11 +191,18 @@ fun InvoiceDetailScreen(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                         SummaryRow("Gross Amount", Formatters.money(item.grossAmount))
                         SummaryRow("Discount (${Formatters.percent(item.discountPercent)})", "- ${Formatters.money(item.discountAmount)}")
-                        SummaryRow("After Discount", Formatters.money(item.afterDiscountAmount))
+                        SummaryRow("Rate After Disc / Box", Formatters.money(item.pricePerBoxAfterDiscount), TealDark)
+                        SummaryRow("After Discount (Full)", Formatters.money(item.afterDiscountAmount))
                         SummaryRow("Tax (${if (item.taxPercent > 0) Formatters.percent(item.taxPercent) else "None"})", "+ ${Formatters.money(item.taxAmount)}")
                         SummaryRow("Net Amount", Formatters.money(item.netAmount), TealDark, isBold = true)
+                        val spreadPct = BillingCalculator.round2(item.purchaseDiscountPercent - item.discountPercent)
+                        val profitLabel = if (item.purchaseDiscountPercent > 0.0) {
+                            "Item Profit (${Formatters.percent(item.purchaseDiscountPercent)} buy − ${Formatters.percent(item.discountPercent)} sell = ${Formatters.percent(spreadPct)})"
+                        } else {
+                            "Item Profit"
+                        }
                         SummaryRow(
-                            "Item Profit",
+                            profitLabel,
                             Formatters.money(item.profitAmount),
                             if (item.profitAmount >= 0) ProfitGreen else LossRed
                         )

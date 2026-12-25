@@ -8,6 +8,31 @@ import org.junit.Test
 class BillingCalculatorTest {
 
     @Test
+    fun discountSpreadMatchesBuyMinusSellExample() {
+        // Base price 100.00/box, buy discount 5% -> cost 95.00/box
+        // Selling discount 3% -> customer pays 97.00/box, full 970.00 for 10 boxes
+        // Profit = 970.00 - 950.00 = 20.00 (exact 2% spread: 5% - 3% = 2%)
+        val calc = BillingCalculator.calculateLineFromDiscounts(
+            basePricePerBox = 100.00,
+            purchaseDiscountPercent = 5.0,
+            quantityBoxes = 10,
+            sellingDiscountPercent = 3.0,
+            taxPercent = 0.0
+        )
+
+        assertEquals(95.00, calc.netCostPerBox, 0.001)
+        assertEquals(97.00, calc.pricePerBoxAfterDiscount, 0.001)
+        assertEquals(1000.00, calc.grossAmount, 0.001)
+        assertEquals(30.00, calc.discountAmount, 0.001)
+        assertEquals(970.00, calc.afterDiscountAmount, 0.001)
+        assertEquals(0.00, calc.taxAmount, 0.001)
+        assertEquals(970.00, calc.netAmount, 0.001)
+        assertEquals(950.00, calc.costAmount, 0.001)
+        assertEquals(20.00, calc.profitAmount, 0.001)
+        assertEquals(2.00, calc.profitDiscountPercent, 0.001)
+    }
+
+    @Test
     fun taxIsAppliedAfterDiscountNotOnGross() {
         // Purchased at 50.00/box, Selling at 100.00/box, Qty 10
         // Gross = 1000.00

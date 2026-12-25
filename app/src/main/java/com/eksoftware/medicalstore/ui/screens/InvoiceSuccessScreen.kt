@@ -170,7 +170,7 @@ fun InvoiceSuccessScreen(
                                     color = SlateDark
                                 )
                                 Text(
-                                    text = "${item.quantityBoxes} box × ${Formatters.money(item.sellingPricePerBox)}  |  Disc: ${Formatters.percent(item.discountPercent)}  |  Tax: ${if (item.taxPercent > 0) Formatters.percent(item.taxPercent) else "None"}",
+                                    text = "${item.quantityBoxes} box × ${Formatters.money(item.sellingPricePerBox)}  |  Disc: ${Formatters.percent(item.discountPercent)} (After Disc: ${Formatters.money(item.pricePerBoxAfterDiscount)}/box)  |  Tax: ${if (item.taxPercent > 0) Formatters.percent(item.taxPercent) else "None"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SlateMuted
                                 )

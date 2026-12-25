@@ -177,13 +177,18 @@ fun CheckoutReviewScreen(
                         }
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        SummaryRow("Gross Price", Formatters.money(item.calc.grossAmount))
+                        SummaryRow("Gross Price (Base)", Formatters.money(item.calc.grossAmount))
                         SummaryRow(
                             "Discount (${Formatters.percent(item.discountPercent)})",
                             "- ${Formatters.money(item.calc.discountAmount)}"
                         )
                         SummaryRow(
-                            "After Discount (Taxable)",
+                            "Rate After Disc / Box",
+                            Formatters.money(item.pricePerBoxAfterDiscount),
+                            valueColor = TealDark
+                        )
+                        SummaryRow(
+                            "After Discount (Full)",
                             Formatters.money(item.calc.afterDiscountAmount)
                         )
                         SummaryRow(
@@ -195,6 +200,11 @@ fun CheckoutReviewScreen(
                             Formatters.money(item.calc.netAmount),
                             valueColor = TealDark,
                             isBold = true
+                        )
+                        SummaryRow(
+                            "Profit (${Formatters.percent(item.purchaseDiscountPercent)} buy − ${Formatters.percent(item.discountPercent)} sell = ${Formatters.percent(item.calc.profitDiscountPercent)})",
+                            Formatters.money(item.calc.profitAmount),
+                            valueColor = if (item.calc.profitAmount >= 0) ProfitGreen else LossRed
                         )
                     }
                 }

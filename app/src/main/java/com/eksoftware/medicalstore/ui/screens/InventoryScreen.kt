@@ -71,8 +71,8 @@ import com.eksoftware.medicalstore.ui.theme.WarningAmberBg
 fun InventoryScreen(
     medicines: List<MedicineEntity>,
     nextSerialNo: Int,
-    onAddMedicine: (name: String, priceText: String, qtyText: String, onDone: (Result<MedicineEntity>) -> Unit) -> Unit,
-    onUpdateMedicine: (med: MedicineEntity, name: String, priceText: String, qtyText: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onAddMedicine: (name: String, priceText: String, buyDiscountText: String, qtyText: String, onDone: (Result<MedicineEntity>) -> Unit) -> Unit,
+    onUpdateMedicine: (med: MedicineEntity, name: String, priceText: String, buyDiscountText: String, qtyText: String, onDone: (Result<Unit>) -> Unit) -> Unit,
     onRestockMedicine: (medId: Long, addedBoxesText: String, onDone: (Result<Unit>) -> Unit) -> Unit,
     onDeleteMedicine: (med: MedicineEntity, onDone: (Result<Unit>) -> Unit) -> Unit,
     onShowMessage: (String) -> Unit
@@ -199,11 +199,12 @@ fun InventoryScreen(
             codePreview = BillingCalculator.formatMedicineCode(nextSerialNo),
             initialName = "",
             initialPrice = "",
+            initialBuyDiscount = "",
             initialQty = "",
             confirmLabel = "Save Medicine",
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, price, qty ->
-                onAddMedicine(name, price, qty) { res ->
+            onConfirm = { name, price, buyDiscount, qty ->
+                onAddMedicine(name, price, buyDiscount, qty) { res ->
                     res.onSuccess {
                         showAddDialog = false
                         onShowMessage("Saved ${it.name} (${it.code})")
@@ -222,11 +223,12 @@ fun InventoryScreen(
             codePreview = med.code,
             initialName = med.name,
             initialPrice = Formatters.decimal(med.purchasePricePerBox),
+            initialBuyDiscount = if (med.purchaseDiscountPercent > 0.0) Formatters.decimal(med.purchaseDiscountPercent) else "",
             initialQty = med.quantityBoxes.toString(),
             confirmLabel = "Update",
             onDismiss = { editingMedicine = null },
-            onConfirm = { name, price, qty ->
-                onUpdateMedicine(med, name, price, qty) { res ->
+            onConfirm = { name, price, buyDiscount, qty ->
+                onUpdateMedicine(med, name, price, buyDiscount, qty) { res ->
                     res.onSuccess {
                         editingMedicine = null
                         onShowMessage("Updated ${med.code}")
@@ -378,13 +380,17 @@ private fun MedicineCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
+                    val netCost = BillingCalculator.calculateNetCostPerBox(
+                        medicine.purchasePricePerBox,
+                        medicine.purchaseDiscountPercent
+                    )
                     Text(
-                        text = "Purchase Price / Box",
+                        text = "Box Price: ${Formatters.money(medicine.purchasePricePerBox)}  •  Buy Disc: ${Formatters.percent(medicine.purchaseDiscountPercent)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = SlateMuted
                     )
                     Text(
-                        text = Formatters.money(medicine.purchasePricePerBox),
+                        text = "Net Cost: ${Formatters.money(netCost)} / box",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = TealPrimary
                     )
@@ -425,14 +431,22 @@ private fun AddEditMedicineDialog(
     codePreview: String,
     initialName: String,
     initialPrice: String,
+    initialBuyDiscount: String,
     initialQty: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, price: String, qty: String) -> Unit
+    onConfirm: (name: String, price: String, buyDiscount: String, qty: String) -> Unit
 ) {
     var name by remember { mutableStateOf(initialName) }
     var price by remember { mutableStateOf(initialPrice) }
+    var buyDiscount by remember { mutableStateOf(initialBuyDiscount) }
     var qty by remember { mutableStateOf(initialQty) }
+
+    val previewNetCost = remember(price, buyDiscount) {
+        val p = price.toDoubleOrNull() ?: 0.0
+        val d = buyDiscount.toDoubleOrNull() ?: 0.0
+        if (p > 0.0) BillingCalculator.calculateNetCostPerBox(p, d) else null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -477,13 +491,34 @@ private fun AddEditMedicineDialog(
                     onValueChange = { input ->
                         if (isValidDecimalInput(input)) price = input
                     },
-                    label = { Text("Purchased Price / Box *") },
+                    label = { Text("Box Price / MRP *") },
                     placeholder = { Text("e.g. 50.00 or 1024.00") },
                     prefix = { Text("${Formatters.CURRENCY_SYMBOL} ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                OutlinedTextField(
+                    value = buyDiscount,
+                    onValueChange = { input ->
+                        if (isValidDecimalInput(input)) buyDiscount = input
+                    },
+                    label = { Text("Purchase Discount % (Buy Disc)") },
+                    placeholder = { Text("e.g. 5 (leave empty for 0%)") },
+                    suffix = { Text("%") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                previewNetCost?.let { netCost ->
+                    Text(
+                        text = "Your Net Cost / Box after discount: ${Formatters.money(netCost)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = TealDark
+                    )
+                }
 
                 OutlinedTextField(
                     value = qty,
@@ -500,7 +535,7 @@ private fun AddEditMedicineDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, price, qty) }) {
+            Button(onClick = { onConfirm(name, price, buyDiscount, qty) }) {
                 Text(confirmLabel)
             }
         },

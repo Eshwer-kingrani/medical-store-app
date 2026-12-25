@@ -57,6 +57,7 @@ import com.eksoftware.medicalstore.ui.components.SummaryRow
 import com.eksoftware.medicalstore.ui.theme.CardWhite
 import com.eksoftware.medicalstore.ui.theme.LossRed
 import com.eksoftware.medicalstore.ui.theme.ProfitGreen
+import com.eksoftware.medicalstore.ui.theme.ProfitGreenBg
 import com.eksoftware.medicalstore.ui.theme.SlateDark
 import com.eksoftware.medicalstore.ui.theme.SlateMuted
 import com.eksoftware.medicalstore.ui.theme.TealDark
@@ -73,9 +74,8 @@ fun SaleInvoiceScreen(
     getCartQtyForMedicine: (Long) -> Int,
     onAddDraftItem: (
         medicine: MedicineEntity,
-        sellingPrice: Double,
         quantity: Int,
-        discountPercent: Double,
+        sellingDiscountPercent: Double,
         taxPercent: Double
     ) -> Result<DraftInvoiceItem>,
     onGoToCheckout: () -> Unit,
@@ -84,9 +84,8 @@ fun SaleInvoiceScreen(
 ) {
     var nameQuery by remember { mutableStateOf("") }
     var selectedMedicine by remember { mutableStateOf<MedicineEntity?>(null) }
-    var sellingPriceText by remember { mutableStateOf("") }
     var quantityText by remember { mutableStateOf("1") }
-    var discountPercentText by remember { mutableStateOf("") }
+    var sellingDiscountText by remember { mutableStateOf("") }
     var taxPercentText by remember { mutableStateOf("") }
 
     // Suggestions appear ONLY when user types 2 or more letters
@@ -99,18 +98,17 @@ fun SaleInvoiceScreen(
         }.take(8)
     }
 
-    val liveCalc = remember(selectedMedicine, sellingPriceText, quantityText, discountPercentText, taxPercentText) {
+    val liveCalc = remember(selectedMedicine, quantityText, sellingDiscountText, taxPercentText) {
         val med = selectedMedicine
-        val sell = sellingPriceText.toDoubleOrNull() ?: 0.0
         val qty = quantityText.toIntOrNull() ?: 0
-        val disc = discountPercentText.toDoubleOrNull() ?: 0.0
+        val sellDisc = sellingDiscountText.toDoubleOrNull() ?: 0.0
         val tax = taxPercentText.toDoubleOrNull() ?: 0.0
-        if (med != null && sell > 0.0 && qty > 0) {
-            BillingCalculator.calculateLine(
-                purchasePricePerBox = med.purchasePricePerBox,
-                sellingPricePerBox = sell,
+        if (med != null && qty > 0) {
+            BillingCalculator.calculateLineFromDiscounts(
+                basePricePerBox = med.purchasePricePerBox,
+                purchaseDiscountPercent = med.purchaseDiscountPercent,
                 quantityBoxes = qty,
-                discountPercent = disc,
+                sellingDiscountPercent = sellDisc,
                 taxPercent = tax
             )
         } else null
@@ -119,9 +117,8 @@ fun SaleInvoiceScreen(
     fun clearForm() {
         nameQuery = ""
         selectedMedicine = null
-        sellingPriceText = ""
         quantityText = "1"
-        discountPercentText = ""
+        sellingDiscountText = ""
         taxPercentText = ""
     }
 
@@ -131,19 +128,14 @@ fun SaleInvoiceScreen(
             onShowMessage("Please type at least 2 letters and select a medicine from suggestions")
             return false
         }
-        val sell = sellingPriceText.trim().toDoubleOrNull()
-        if (sell == null || sell <= 0.0) {
-            onShowMessage("Enter a valid selling price per box")
-            return false
-        }
         val qty = quantityText.trim().toIntOrNull()
         if (qty == null || qty <= 0) {
             onShowMessage("Enter a valid quantity (at least 1 box)")
             return false
         }
-        val disc = discountPercentText.trim().let { if (it.isEmpty()) 0.0 else it.toDoubleOrNull() }
-        if (disc == null || disc < 0.0 || disc > 100.0) {
-            onShowMessage("Discount % must be between 0 and 100")
+        val sellDisc = sellingDiscountText.trim().let { if (it.isEmpty()) 0.0 else it.toDoubleOrNull() }
+        if (sellDisc == null || sellDisc < 0.0 || sellDisc > 100.0) {
+            onShowMessage("Selling discount % must be between 0 and 100")
             return false
         }
         val tax = taxPercentText.trim().let { if (it.isEmpty()) 0.0 else it.toDoubleOrNull() }
@@ -152,11 +144,11 @@ fun SaleInvoiceScreen(
             return false
         }
 
-        val res = onAddDraftItem(med, sell, qty, disc, tax)
+        val res = onAddDraftItem(med, qty, sellDisc, tax)
         return res.fold(
             onSuccess = {
                 if (clearAfter) clearForm()
-                onShowMessage("Added ${med.name} (${qty} box${if (qty > 1) "es" else ""}) to invoice")
+                onShowMessage("Added ${med.name} ($qty box${if (qty > 1) "es" else ""}) to invoice")
                 true
             },
             onFailure = {
@@ -299,6 +291,10 @@ fun SaleInvoiceScreen(
                                         suggestions.forEachIndexed { idx, med ->
                                             val inCart = getCartQtyForMedicine(med.id)
                                             val remaining = (med.quantityBoxes - inCart).coerceAtLeast(0)
+                                            val netCost = BillingCalculator.calculateNetCostPerBox(
+                                                med.purchasePricePerBox,
+                                                med.purchaseDiscountPercent
+                                            )
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -325,7 +321,7 @@ fun SaleInvoiceScreen(
                                                     )
                                                 }
                                                 Text(
-                                                    text = "${med.code}  •  Cost: ${Formatters.money(med.purchasePricePerBox)} / box",
+                                                    text = "${med.code}  •  Box: ${Formatters.money(med.purchasePricePerBox)}  •  Buy Disc: ${Formatters.percent(med.purchaseDiscountPercent)} (Cost: ${Formatters.money(netCost)})",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = SlateMuted
                                                 )
@@ -350,6 +346,10 @@ fun SaleInvoiceScreen(
                         selectedMedicine?.let { med ->
                             val inCart = getCartQtyForMedicine(med.id)
                             val avail = (med.quantityBoxes - inCart).coerceAtLeast(0)
+                            val netCost = BillingCalculator.calculateNetCostPerBox(
+                                med.purchasePricePerBox,
+                                med.purchaseDiscountPercent
+                            )
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -358,7 +358,8 @@ fun SaleInvoiceScreen(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column {
                                         Text(
@@ -367,13 +368,18 @@ fun SaleInvoiceScreen(
                                             color = TealDark
                                         )
                                         Text(
-                                            text = "Purchased Price: ${Formatters.money(med.purchasePricePerBox)} / box",
+                                            text = "Base Box Price: ${Formatters.money(med.purchasePricePerBox)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = SlateDark
                                         )
+                                        Text(
+                                            text = "Buy Discount: ${Formatters.percent(med.purchaseDiscountPercent)}  →  Your Cost: ${Formatters.money(netCost)}/box",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = TealDark
+                                        )
                                     }
                                     Text(
-                                        text = "Avail: $avail box(es)",
+                                        text = "Avail: $avail",
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                         color = if (avail > 0) ProfitGreen else LossRed
                                     )
@@ -381,17 +387,17 @@ fun SaleInvoiceScreen(
                             }
                         }
 
-                        // Selling price & Quantity per box
+                        // Selling Discount % & Quantity (Boxes) — NO Selling Price input needed!
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedTextField(
-                                value = sellingPriceText,
-                                onValueChange = { if (isValidDecimalInput(it)) sellingPriceText = it },
-                                label = { Text("Selling Price / Box *") },
-                                placeholder = { Text("e.g. 65.00") },
-                                prefix = { Text("${Formatters.CURRENCY_SYMBOL} ") },
+                                value = sellingDiscountText,
+                                onValueChange = { if (isValidDecimalInput(it)) sellingDiscountText = it },
+                                label = { Text("Selling Discount % *") },
+                                placeholder = { Text("e.g. 3") },
+                                suffix = { Text("%") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1.25f)
@@ -407,35 +413,20 @@ fun SaleInvoiceScreen(
                             )
                         }
 
-                        // Discount % & Optional Tax %
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = discountPercentText,
-                                onValueChange = { if (isValidDecimalInput(it)) discountPercentText = it },
-                                label = { Text("Discount %") },
-                                placeholder = { Text("0") },
-                                suffix = { Text("%") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = taxPercentText,
-                                onValueChange = { if (isValidDecimalInput(it)) taxPercentText = it },
-                                label = { Text("Tax % (Optional)") },
-                                placeholder = { Text("Empty = 0%") },
-                                suffix = { Text("%") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        // Optional Tax %
+                        OutlinedTextField(
+                            value = taxPercentText,
+                            onValueChange = { if (isValidDecimalInput(it)) taxPercentText = it },
+                            label = { Text("Tax % (Optional)") },
+                            placeholder = { Text("Leave empty if no tax") },
+                            suffix = { Text("%") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         Text(
-                            text = "Note: Tax is optional (leave empty if none) and is calculated on the amount after discount.",
+                            text = "Note: Enter only the discount % given to the customer. Price per box & full amount after discount are calculated automatically. Tax (optional) applies after discount.",
                             style = MaterialTheme.typography.labelSmall,
                             color = SlateMuted
                         )
@@ -446,6 +437,7 @@ fun SaleInvoiceScreen(
             // Live calculation preview
             liveCalc?.let { calc ->
                 item {
+                    val isProfit = calc.profitAmount >= 0
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -458,20 +450,90 @@ fun SaleInvoiceScreen(
                                 color = TealDark
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            SummaryRow("Gross Amount", Formatters.money(calc.grossAmount))
-                            SummaryRow("Discount (${Formatters.percent(calc.discountPercent)})", "- ${Formatters.money(calc.discountAmount)}")
-                            SummaryRow("After Discount (Taxable)", Formatters.money(calc.afterDiscountAmount), isBold = false)
+
+                            // Highlight per-box and full after-discount customer price
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(CardWhite, RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "After Discount / Box",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SlateMuted
+                                        )
+                                        Text(
+                                            text = Formatters.money(calc.pricePerBoxAfterDiscount),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = TealDark
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "Full Amount (After Disc)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SlateMuted
+                                        )
+                                        Text(
+                                            text = Formatters.money(calc.afterDiscountAmount),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = TealDark
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            SummaryRow("Base Gross Price", Formatters.money(calc.grossAmount))
+                            SummaryRow("Customer Discount (${Formatters.percent(calc.discountPercent)})", "- ${Formatters.money(calc.discountAmount)}")
+                            SummaryRow("After Discount (Taxable)", Formatters.money(calc.afterDiscountAmount))
                             SummaryRow(
                                 "Tax (${if (calc.taxPercent > 0) Formatters.percent(calc.taxPercent) else "None"})",
                                 "+ ${Formatters.money(calc.taxAmount)}"
                             )
                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                            SummaryRow("Net Item Total", Formatters.money(calc.netAmount), TealDark, isBold = true)
-                            SummaryRow(
-                                "Est. Profit (excl. tax)",
-                                "${Formatters.money(calc.profitAmount)} (${Formatters.percent(calc.profitMarginPercent)} margin)",
-                                if (calc.profitAmount >= 0) ProfitGreen else LossRed
-                            )
+                            SummaryRow("Net Customer Bill", Formatters.money(calc.netAmount), TealDark, isBold = true)
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isProfit) ProfitGreenBg else Color(0xFFFEE2E2),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(10.dp)
+                            ) {
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Your Profit (${Formatters.percent(calc.purchaseDiscountPercent)} buy − ${Formatters.percent(calc.discountPercent)} sell)",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isProfit) ProfitGreen else LossRed
+                                        )
+                                        Text(
+                                            text = Formatters.percent(calc.profitDiscountPercent),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isProfit) ProfitGreen else LossRed
+                                        )
+                                    }
+                                    Text(
+                                        text = "Profit Amount: ${Formatters.money(calc.profitAmount)}  (Cost: ${Formatters.money(calc.costAmount)} → Sale: ${Formatters.money(calc.afterDiscountAmount)})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isProfit) ProfitGreen else LossRed
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -497,7 +559,7 @@ fun SaleInvoiceScreen(
 
                     Button(
                         onClick = {
-                            val hasFormData = selectedMedicine != null || sellingPriceText.isNotBlank()
+                            val hasFormData = selectedMedicine != null
                             if (hasFormData) {
                                 if (tryAddCurrentItem(clearAfter = true)) {
                                     onGoToCheckout()
@@ -505,7 +567,7 @@ fun SaleInvoiceScreen(
                             } else if (draftItems.isNotEmpty()) {
                                 onGoToCheckout()
                             } else {
-                                onShowMessage("Add at least one medicine item before checkout")
+                                onShowMessage("Select a medicine and add it before checkout")
                             }
                         },
                         modifier = Modifier

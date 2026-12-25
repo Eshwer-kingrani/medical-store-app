@@ -260,8 +260,14 @@ object PdfGenerator {
             canvas.drawText(discText, x + colWidths[6] - 3f, y + 10f, smallPaint)
             canvas.drawText(discAmtSub, x + colWidths[6] - 3f, y + 19.5f, smallPaint)
             x += colWidths[6]
-            // 7: Taxable (After Discount)
-            canvas.drawText(Formatters.amountOnly(item.afterDiscountAmount), x + colWidths[7] - 3f, y + 14.5f, smallPaint)
+            // 7: Taxable (After Discount: full + per-box stacked)
+            val perBoxAfterDisc = if (item.pricePerBoxAfterDiscount > 0.0) {
+                item.pricePerBoxAfterDiscount
+            } else if (item.quantityBoxes > 0) {
+                BillingCalculator.round2(item.afterDiscountAmount / item.quantityBoxes)
+            } else 0.0
+            canvas.drawText(Formatters.amountOnly(item.afterDiscountAmount), x + colWidths[7] - 3f, y + 10f, smallPaint)
+            canvas.drawText("@${Formatters.amountOnly(perBoxAfterDisc)}", x + colWidths[7] - 3f, y + 19.5f, smallPaint)
             x += colWidths[7]
             // 8: Tax (% + amt stacked)
             canvas.drawText(taxText, x + colWidths[8] - 3f, y + 10f, smallPaint)

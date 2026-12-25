@@ -19,6 +19,7 @@ data class MedicineEntity(
     val code: String,
     val name: String,
     val purchasePricePerBox: Double,
+    val purchaseDiscountPercent: Double = 0.0,
     val quantityBoxes: Int,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()

@@ -40,11 +40,13 @@ class MedicalStoreRepository(private val db: AppDatabase) {
     suspend fun addMedicine(
         name: String,
         purchasePricePerBox: Double,
+        purchaseDiscountPercent: Double,
         quantityBoxes: Int
     ): Result<MedicineEntity> = runCatching {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Medicine name is required" }
         require(purchasePricePerBox > 0.0) { "Purchased price must be greater than 0" }
+        require(purchaseDiscountPercent in 0.0..100.0) { "Purchase discount % must be between 0 and 100" }
         require(quantityBoxes >= 0) { "Quantity cannot be negative" }
 
         db.withTransaction {
@@ -56,6 +58,7 @@ class MedicalStoreRepository(private val db: AppDatabase) {
                 code = code,
                 name = cleanName,
                 purchasePricePerBox = BillingCalculator.round2(purchasePricePerBox),
+                purchaseDiscountPercent = BillingCalculator.round2(purchaseDiscountPercent),
                 quantityBoxes = quantityBoxes,
                 createdAt = now,
                 updatedAt = now
@@ -69,17 +72,20 @@ class MedicalStoreRepository(private val db: AppDatabase) {
         medicine: MedicineEntity,
         newName: String,
         newPurchasePricePerBox: Double,
+        newPurchaseDiscountPercent: Double,
         newQuantityBoxes: Int
     ): Result<Unit> = runCatching {
         val cleanName = newName.trim()
         require(cleanName.isNotEmpty()) { "Medicine name is required" }
         require(newPurchasePricePerBox > 0.0) { "Purchased price must be greater than 0" }
+        require(newPurchaseDiscountPercent in 0.0..100.0) { "Purchase discount % must be between 0 and 100" }
         require(newQuantityBoxes >= 0) { "Quantity cannot be negative" }
 
         medicineDao.update(
             medicine.copy(
                 name = cleanName,
                 purchasePricePerBox = BillingCalculator.round2(newPurchasePricePerBox),
+                purchaseDiscountPercent = BillingCalculator.round2(newPurchaseDiscountPercent),
                 quantityBoxes = newQuantityBoxes,
                 updatedAt = System.currentTimeMillis()
             )
@@ -164,7 +170,9 @@ class MedicalStoreRepository(private val db: AppDatabase) {
                     medicineCode = draft.medicineCode,
                     medicineName = draft.medicineName,
                     purchasePricePerBox = draft.purchasePricePerBox,
+                    purchaseDiscountPercent = draft.purchaseDiscountPercent,
                     sellingPricePerBox = draft.sellingPricePerBox,
+                    pricePerBoxAfterDiscount = draft.pricePerBoxAfterDiscount,
                     quantityBoxes = draft.quantityBoxes,
                     grossAmount = draft.calc.grossAmount,
                     discountPercent = draft.calc.discountPercent,

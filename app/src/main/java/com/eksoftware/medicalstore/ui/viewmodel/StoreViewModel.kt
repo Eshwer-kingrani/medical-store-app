@@ -77,7 +77,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             totalBoxesInStock = meds.sumOf { it.quantityBoxes },
             lowStockCount = meds.count { it.quantityBoxes <= 5 },
             totalInventoryValue = BillingCalculator.round2(
-                meds.sumOf { it.purchasePricePerBox * it.quantityBoxes }
+                meds.sumOf {
+                    BillingCalculator.calculateNetCostPerBox(
+                        it.purchasePricePerBox,
+                        it.purchaseDiscountPercent
+                    ) * it.quantityBoxes
+                }
             )
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
@@ -102,10 +107,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
     fun addMedicine(
         name: String,
         purchasePriceText: String,
+        purchaseDiscountText: String,
         quantityText: String,
         onResult: (Result<MedicineEntity>) -> Unit
     ) {
         val price = purchasePriceText.trim().toDoubleOrNull()
+        val buyDisc = purchaseDiscountText.trim().let { if (it.isEmpty()) 0.0 else it.toDoubleOrNull() }
         val qty = quantityText.trim().toIntOrNull()
         if (name.trim().isEmpty()) {
             onResult(Result.failure(IllegalArgumentException("Please enter medicine name")))
@@ -115,12 +122,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             onResult(Result.failure(IllegalArgumentException("Enter a valid purchased price (e.g. 50.00)")))
             return
         }
+        if (buyDisc == null || buyDisc < 0.0 || buyDisc > 100.0) {
+            onResult(Result.failure(IllegalArgumentException("Enter a valid buy discount % (0 to 100)")))
+            return
+        }
         if (qty == null || qty < 0) {
             onResult(Result.failure(IllegalArgumentException("Enter a valid box quantity (0 or more)")))
             return
         }
         viewModelScope.launch {
-            val res = repository.addMedicine(name, price, qty)
+            val res = repository.addMedicine(name, price, buyDisc, qty)
             refreshCounters()
             onResult(res)
         }
@@ -130,10 +141,12 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
         medicine: MedicineEntity,
         name: String,
         purchasePriceText: String,
+        purchaseDiscountText: String,
         quantityText: String,
         onResult: (Result<Unit>) -> Unit
     ) {
         val price = purchasePriceText.trim().toDoubleOrNull()
+        val buyDisc = purchaseDiscountText.trim().let { if (it.isEmpty()) 0.0 else it.toDoubleOrNull() }
         val qty = quantityText.trim().toIntOrNull()
         if (name.trim().isEmpty()) {
             onResult(Result.failure(IllegalArgumentException("Please enter medicine name")))
@@ -143,12 +156,16 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             onResult(Result.failure(IllegalArgumentException("Enter a valid purchased price")))
             return
         }
+        if (buyDisc == null || buyDisc < 0.0 || buyDisc > 100.0) {
+            onResult(Result.failure(IllegalArgumentException("Enter a valid buy discount % (0 to 100)")))
+            return
+        }
         if (qty == null || qty < 0) {
             onResult(Result.failure(IllegalArgumentException("Enter a valid box quantity")))
             return
         }
         viewModelScope.launch {
-            onResult(repository.updateMedicine(medicine, name, price, qty))
+            onResult(repository.updateMedicine(medicine, name, price, buyDisc, qty))
         }
     }
 
@@ -173,14 +190,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
 
     fun addDraftItem(
         medicine: MedicineEntity,
-        sellingPricePerBox: Double,
         quantityBoxes: Int,
-        discountPercent: Double,
+        sellingDiscountPercent: Double,
         taxPercent: Double
     ): Result<DraftInvoiceItem> {
-        if (sellingPricePerBox <= 0.0) {
-            return Result.failure(IllegalArgumentException("Selling price per box must be greater than 0"))
-        }
         if (quantityBoxes <= 0) {
             return Result.failure(IllegalArgumentException("Quantity must be at least 1 box"))
         }
@@ -193,18 +206,18 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        if (discountPercent < 0.0 || discountPercent > 100.0) {
-            return Result.failure(IllegalArgumentException("Discount % must be between 0 and 100"))
+        if (sellingDiscountPercent < 0.0 || sellingDiscountPercent > 100.0) {
+            return Result.failure(IllegalArgumentException("Selling discount % must be between 0 and 100"))
         }
         if (taxPercent < 0.0 || taxPercent > 100.0) {
             return Result.failure(IllegalArgumentException("Tax % must be between 0 and 100"))
         }
 
-        val calc = BillingCalculator.calculateLine(
-            purchasePricePerBox = medicine.purchasePricePerBox,
-            sellingPricePerBox = sellingPricePerBox,
+        val calc = BillingCalculator.calculateLineFromDiscounts(
+            basePricePerBox = medicine.purchasePricePerBox,
+            purchaseDiscountPercent = medicine.purchaseDiscountPercent,
             quantityBoxes = quantityBoxes,
-            discountPercent = discountPercent,
+            sellingDiscountPercent = sellingDiscountPercent,
             taxPercent = taxPercent
         )
 
@@ -213,8 +226,10 @@ class StoreViewModel(application: Application) : AndroidViewModel(application) {
             medicineId = medicine.id,
             medicineCode = medicine.code,
             medicineName = medicine.name,
-            purchasePricePerBox = medicine.purchasePricePerBox,
-            sellingPricePerBox = BillingCalculator.round2(sellingPricePerBox),
+            purchasePricePerBox = calc.netCostPerBox,
+            purchaseDiscountPercent = calc.purchaseDiscountPercent,
+            sellingPricePerBox = calc.basePricePerBox,
+            pricePerBoxAfterDiscount = calc.pricePerBoxAfterDiscount,
             quantityBoxes = quantityBoxes,
             discountPercent = calc.discountPercent,
             taxPercent = calc.taxPercent,
